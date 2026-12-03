@@ -1,0 +1,26 @@
+config agent 'agent'
+	option enabled '0'
+	option host 'broker.example.com'
+	option port '8883'
+	option protocol '5'
+	option tls '1'
+	option cafile '/etc/mdpoc/ca.crt'
+	# Per-device identity: a client certificate ...
+	#option certfile '/etc/mdpoc/node.crt'
+	#option keyfile '/etc/mdpoc/node.key'
+	# ... or username/password (empty username = node id)
+	option username ''
+	option password ''
+	# Node id in topics; empty = MAC of id_if, e.g. AA-BB-CC-00-11-22
+	option node_id ''
+	option id_if 'br-lan'
+	option topic_prefix 'md'
+	option keepalive '60'
+	# Default report interval; settings.report_interval in the config overrides it
+	option stats_interval '60'
+	# A new config must get a message to the broker within confirm_timeout
+	# seconds (counting only after confirm_grace) or it is rolled back.
+	option confirm_timeout '120'
+	option confirm_grace '20'
+	option state_dir '/etc/mdpoc'
+	option apply_hook '/usr/lib/mdpoc/apply-example.sh'
