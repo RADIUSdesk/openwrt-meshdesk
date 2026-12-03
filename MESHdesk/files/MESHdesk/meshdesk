@@ -66,27 +66,3 @@ config captive_portal 'captive_portal'
 	option default_dns_2 '208.67.220.220'
 
 
-config mqtt_agent 'mqtt_agent'
-	option enabled '0'
-	# Broker. Leave host empty to borrow mqtt_server_url/mqtt_user/mqtt_password
-	# from the node config (the broker mqtt.lua uses today, no TLS).
-	option host ''
-	option port '8883'
-	option protocol '5'
-	option tls '1'
-	option cafile '/etc/ssl/certs/ca-certificates.crt'
-	# Per-device identity: either a client certificate ...
-	#option certfile '/etc/MESHdesk/agent/node.crt'
-	#option keyfile '/etc/MESHdesk/agent/node.key'
-	# ... or username/password. An empty username means "use the node MAC".
-	option username ''
-	option password ''
-	option topic_prefix 'md'
-	option keepalive '60'
-	option stats_interval '300'
-	option status_interval '0'
-	# Seconds a new config has to prove the broker is still reachable before
-	# it is rolled back, and the grace period after apply before a delivery counts.
-	option confirm_timeout '180'
-	option confirm_grace '20'
-

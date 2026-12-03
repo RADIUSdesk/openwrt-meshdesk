@@ -6,12 +6,12 @@
 mdTransportMqtt: MQTT front end for mdCore, built on lua-mosquitto
 (OpenWrt package lua-mosquitto, which wraps libmosquitto).
 
-Topics ({p} = topic prefix, default "md"; {mac} = node MAC, e.g. A8-40-41-13-60-E3):
-  {p}/{mac}/cmd     down  QoS 1          commands
-  {p}/{mac}/config  down  QoS 1 retained desired config version {"version":"N"}
-  {p}/{mac}/resp    up    QoS 1          command responses
-  {p}/{mac}/status  up    QoS 1 retained presence + state; Last Will = offline
-  {p}/{mac}/stats   up    QoS 0          periodic statistics
+Topics ({p} = topic prefix, default "md"; {id} = node id, default its MAC):
+  {p}/{id}/config  down  QoS 1 retained the config document {"version":..,"settings":{..}}
+  {p}/{id}/cmd     down  QoS 1          commands (ping, report_now)
+  {p}/{id}/resp    up    QoS 1          command responses
+  {p}/{id}/status  up    QoS 1 retained presence + config state; Last Will = offline
+  {p}/{id}/stats   up    QoS 0          periodic report
 
 One long lived connection. The loop runs the client with a 1 s timeout so the
 core's timers (stats, confirmation window) keep running, and it reconnects
@@ -47,7 +47,7 @@ function Transport.new(opts)
         next_try  = 0,
         running   = true,
     }, Transport)
-    local base = (s.topic_prefix or 'md') .. '/' .. opts.mac
+    local base = (s.topic_prefix or 'md') .. '/' .. opts.id
     self.topics = {
         cmd    = base .. '/cmd',
         config = base .. '/config',
@@ -55,17 +55,17 @@ function Transport.new(opts)
         status = base .. '/status',
         stats  = base .. '/stats',
     }
-    self.mac = opts.mac
+    self.id = opts.id
     return self
 end
 
 function Transport:_client()
     local m = self.mosquitto
-    m.init()
+    if not Transport._init_done then m.init(); Transport._init_done = true end
     local s = self.s
-    local client_id = s.client_id or ('md-' .. self.mac)
+    local client_id = s.client_id or ('md-' .. self.id)
     -- clean_session = true: we do not depend on broker side sessions; the
-    -- retained config topic gives us the desired state on every (re)connect.
+    -- retained config topic hands us the desired config on every (re)connect.
     local c = m.new(client_id, true)
 
     if s.protocol == '5' or s.protocol == 5 then
@@ -84,7 +84,7 @@ function Transport:_client()
         if s.tls_insecure == '1' then c:tls_insecure_set(true) end
     end
 
-    local will = self.json.encode({ state = 'offline', mac = self.mac })
+    local will = self.json.encode({ state = 'offline', id = self.id })
     c:will_set(self.topics.status, will, 1, true)
 
     if s.debug == '1' or s.debug == true then
@@ -149,7 +149,8 @@ function Transport:_on_message(topic, payload, retain)
         end
         self:_send_all(self.core:on_command(msg or {}, now))
     elseif topic == self.topics.config then
-        self:_send_all(self.core:on_config_notice(msg, now))
+        if msg == nil then return end  -- empty payload clears the retained config
+        self:_send_all(self.core:on_config(msg, now))
     end
 end
 
@@ -183,13 +184,15 @@ function Transport:_try_connect(now)
         return
     end
     local ok, _, err
-    if not self.client then
-        self.client = self:_client()
-        ok, _, err = self.client:connect(self.s.host, tonumber(self.s.port) or 8883,
-                                         tonumber(self.s.keepalive) or 60)
-    else
-        ok, _, err = self.client:reconnect()
-    end
+    -- A fresh client for every attempt. libmosquitto would otherwise resend
+    -- QoS 1 messages that were in flight when the link dropped, after the
+    -- new status on reconnect, and an old retained status would win.
+    -- Everything that matters is regenerated on connect anyway.
+    if self.client then self.client:destroy() end
+    self.inflight = {}
+    self.client = self:_client()
+    ok, _, err = self.client:connect(self.s.host, tonumber(self.s.port) or 8883,
+                                     tonumber(self.s.keepalive) or 60)
     if ok then
         -- TCP (and TLS) is up and CONNECT is on its way; give the broker time
         -- to answer before trying again.
@@ -246,7 +249,7 @@ function Transport:run()
         -- Clean shutdown: say so ourselves, the broker only sends the Will on
         -- an unexpected drop.
         self.client:publish(self.topics.status,
-            self.json.encode({ state = 'offline', mac = self.mac, reason = 'shutdown' }), 1, true)
+            self.json.encode({ state = 'offline', id = self.id, reason = 'shutdown' }), 1, true)
         self.client:loop(500)
         self.client:disconnect()
     end

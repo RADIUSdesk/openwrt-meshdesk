@@ -1,0 +1,74 @@
+#!/usr/bin/lua
+
+-- SPDX-FileCopyrightText: 2026 Dirk van der Walt <dirkvanderwalt@gmail.com>
+--
+-- SPDX-License-Identifier: GPL-3.0-or-later
+
+--[[--
+MQTT management agent, proof of concept.
+
+  mdpoc-agent                    settings from UCI /etc/config/mdpoc (section 'agent')
+  mdpoc-agent -s settings.json   settings from a JSON file (any Linux box, used by the tests)
+
+See README.md in the package for the topic contract.
+--]]--
+
+local here = (arg and arg[0] or ''):match('^(.*)/[^/]*$') or '.'
+package.path = here .. '/../lib/mdpoc/?.lua;/usr/lib/mdpoc/?.lua;' .. package.path
+
+local json  = require('mdJson')
+local util  = require('mdUtil')
+local Core  = require('mdCore')
+local Store = require('mdConfigStore')
+local MQTT  = require('mdTransportMqtt')
+local Platform = require('mdPlatform')
+
+local settings_file
+for i = 1, #arg do
+    if arg[i] == '-s' then settings_file = arg[i + 1] end
+end
+
+local function log(m)
+    io.stderr:write(os.date('%H:%M:%S') .. ' mdpoc: ' .. tostring(m) .. '\n')
+end
+
+local settings
+if settings_file then
+    settings = json.decode(util.read(settings_file) or '')
+    if not settings then log('Cannot read ' .. settings_file) os.exit(1) end
+else
+    settings = require('uci').cursor():get_all('mdpoc', 'agent') or {}
+end
+
+if not settings.host or settings.host == '' then
+    log('No broker configured (mdpoc.agent.host)')
+    os.exit(1)
+end
+
+local state_dir = settings.state_dir or '/etc/mdpoc'
+local platform  = Platform(settings, state_dir)
+local id = platform.id()
+if not id then log('Cannot determine node id') os.exit(1) end
+
+-- Per-device login: username defaults to the node id, unless a client
+-- certificate is used (the broker then takes the identity from it).
+if (settings.username == nil or settings.username == '') and not settings.certfile then
+    settings.username = id
+end
+
+local store = Store.new({
+    dir = state_dir, json = json, platform = platform, log = log,
+    confirm_timeout = settings.confirm_timeout, confirm_grace = settings.confirm_grace,
+})
+local recovered = store:recover(os.time())
+if recovered then log('Recovered after reboot: ' .. json.encode(recovered)) end
+
+local core = Core.new({ platform = platform, store = store, log = log,
+                        stats_interval = settings.stats_interval })
+
+local transport = MQTT.new({ settings = settings, id = id, json = json,
+                             core = core, platform = platform, log = log })
+
+log('Agent ' .. Core.VERSION .. ' id ' .. id .. ' -> ' .. settings.host .. ':' .. tostring(settings.port)
+    .. ' (config ' .. tostring(store:current_version()) .. ')')
+transport:run()
