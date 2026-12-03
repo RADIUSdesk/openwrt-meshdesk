@@ -32,6 +32,7 @@ define Package/MESHdesk/install
 	$(INSTALL_DIR) $(1)/etc/MESHdesk/reporting
 	$(INSTALL_DIR) $(1)/etc/MESHdesk/tests
 	$(INSTALL_DIR) $(1)/etc/MESHdesk/utils
+	$(INSTALL_DIR) $(1)/etc/MESHdesk/agent/lib
 	cp -r ./files/MESHdesk/captive_portals/* $(1)/etc/MESHdesk/captive_portals
 	cp -r ./files/MESHdesk/configs/* $(1)/etc/MESHdesk/configs
 	cp -r ./files/MESHdesk/files/* $(1)/etc/MESHdesk/files
@@ -51,7 +52,10 @@ define Package/MESHdesk/install
 	$(INSTALL_BIN) ./files/MESHdesk/mqtt_watcher.lua $(1)/etc/MESHdesk/
 	$(INSTALL_BIN) ./files/MESHdesk/rogue_scan.lua $(1)/etc/MESHdesk/
 	$(INSTALL_BIN) ./files/MESHdesk/mac_setter.lua $(1)/etc/MESHdesk/
+	$(INSTALL_BIN) ./files/MESHdesk/agent/md_agent.lua $(1)/etc/MESHdesk/agent/
+	$(INSTALL_DATA) ./files/MESHdesk/agent/lib/*.lua $(1)/etc/MESHdesk/agent/lib/
 	mkdir -p $(1)/etc/init.d
+	$(INSTALL_BIN) ./files/MESHdesk/md_agent.init $(1)/etc/init.d/md_agent
 	$(INSTALL_BIN) ./files/MESHdesk/md_prerun $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/MESHdesk/md_prep $(1)/etc/init.d
 	mkdir -p $(1)/etc/config
